@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>A10 · Local Reading Workspace</title>
+<style>
+body{font:16px/1.6 system-ui;color:#172033;background:white;max-width:64rem;margin:2rem auto;padding:0 1rem}
+:focus-visible{outline:3px solid #1d4ed8;outline-offset:3px}a{color:#1d4ed8}
+.controls{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center}button,input,textarea{font:inherit;color:inherit}
+button{min-height:2.5rem;padding:.25rem .7rem}textarea{width:min(100%,38rem);box-sizing:border-box;display:block}
+#reader{border:1px solid #64748b;border-radius:.4rem;padding:1rem;--text-size:1.3rem;--line-height:1.65}
+#reader.high{background:#121212;color:#fff}#reader.high:focus-visible{outline-color:#1d4ed8}
+#line{font-size:var(--text-size);line-height:var(--line-height);white-space:pre-wrap;overflow-wrap:anywhere;margin:0;min-height:3rem}
+.speaking{border-left:.35rem solid #1d4ed8;padding-left:.65rem}#reader.high .speaking{border-color:#fff}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}#source-sha{overflow-wrap:anywhere}button:disabled{color:#475569}
+</style></head><body><a href="#reader">Skip to reading section</a><main>
+<header><h1>A10 · Local Reading Workspace</h1><p>Offline reading and source-linked notes. Notes stay in this tab unless you export them.</p></header>
+<h2 id="title">Reading source</h2>
+<div class="controls" aria-label="Reading display options">
+<label for="size">Text size <output id="size-value">1.3</output> rem</label><input type="range" id="size" min="1" max="2.5" step=".1" value="1.3">
+<label for="spacing">Line spacing <output id="spacing-value">1.65</output></label><input type="range" id="spacing" min="1.3" max="2.5" step=".05" value="1.65">
+<label><input id="contrast" type="checkbox"> Dark reading area</label>
+</div>
+<p id="position"></p><progress id="progress" aria-label="Reading progress" value="0" max="1"></progress>
+<section id="reader" tabindex="0" aria-label="Current source section" aria-describedby="key-help"><p id="line"></p></section>
+<p id="key-help">When the reading section has focus, Left and Right Arrow change sections. Tab reaches every control.</p>
+<div class="controls" aria-label="Reading and playback controls">
+<button id="previous" type="button">Previous section</button><button id="next" type="button">Next section</button>
+<button id="play" type="button" disabled>Play section</button><button id="toggle" type="button" disabled>Pause</button>
+<button id="stop" type="button" disabled>Stop</button>
+<label for="rate">Playback rate</label><select id="rate"><option value=".75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option></select>
+</div>
+<p id="speech-availability"></p><p id="notice" role="status" aria-live="polite"></p>
+<section><h2>Notes</h2><label for="note">Note for the current section</label><textarea id="note" rows="3" maxlength="4000"></textarea>
+<div class="controls"><button id="add-note" type="button">Add note</button><button id="export" type="button">Export notes JSON</button></div>
+<ol id="notes" aria-label="Notes added"></ol></section>
+<details><summary>Original text and source fingerprint</summary><p>SHA-256: <code id="source-sha"></code></p><pre id="original"></pre></details>
+<noscript>The reading controls require JavaScript. Open the original text file if scripts are disabled.</noscript>
+</main><script id="source-record" type="application/json">{"title": "Weather station field notes", "text": "A small weather station sits above a lake.\n\nAt sunrise, Lina checks the rain gauge and writes the measurement in her field notebook.\nThe team meets at the pier. They compare notes before they decide whether to launch the survey boat.\n\nThe lake is quiet, but a strong wind is expected after noon.\n", "sha256": "14f03ae64b58d80057d84625d3aa3698e4f88ff1655ba454b3626c62b682ec18"}</script><script>(function () {
+  "use strict";
+  function segments(text) {
+    const rows = [];
+    let offset = 0;
+    for (const [i, chunk] of [...text.matchAll(/[^\r\n]*(?:\r\n|\n|\r|$)/g)].entries()) {
+      if (!chunk[0]) continue;
+      const line = chunk[0].replace(/(?:\r\n|\n|\r)$/, "");
+      if (line.trim()) rows.push({line:i+1,start:offset,end:offset+line.length,text:line});
+      offset += chunk[0].length;
+    }
+    return rows;
+  }
+  function localVoice(voices) { return voices.find(v => v && v.localService === true) || null; }
+  function position(n,length) { return Math.max(0,Math.min(Number.isInteger(n)?n:0,Math.max(0,length-1))); }
+  function noteAt(body,row) {
+    if (!row || typeof body !== "string" || !body.trim() || body.length>4000) return null;
+    return {line:row.line,start:row.start,end:row.end,quote:row.text,note:body};
+  }
+  function makeSpeech(api,create,choose,callbacks) {
+    let gen=0,state="idle";
+    function stop() {gen++; state="idle"; if(api)api.cancel();callbacks.state(state);}
+    return {
+      state:()=>state,
+      stop,
+      speak(text,rate) {
+        if(!api || !choose() || !text || text.length>1500)return false;
+        stop(); const token=++gen, u=create(text);
+        const voice=choose();
+        if(!voice || voice.localService!==true)return false;
+        u.voice=voice;u.rate=rate;
+        u.onend=()=>{if(token===gen){state="idle";callbacks.state(state);callbacks.end();}};
+        u.onerror=()=>{if(token===gen){state="idle";callbacks.state(state);callbacks.error();}};
+        state="speaking";callbacks.state(state);api.speak(u);return true;
+      },
+      toggle() {
+        if(state==="speaking"){api.pause();state="paused";callbacks.state(state);return true;}
+        if(state==="paused"){api.resume();state="speaking";callbacks.state(state);return true;}
+        return false;
+      }
+    };
+  }
+  const exported={segments,localVoice,position,noteAt,makeSpeech};
+  if(typeof module==="object"&&module.exports)module.exports=exported;
+  else window.A10=exported;
+}());
+
+;
+(function () {
+  "use strict";
+  const $=id=>document.getElementById(id);
+  const source=JSON.parse($("source-record").textContent);
+  const lines=A10.segments(source.text);
+  const notes=[];
+  let i=0, active=false;
+  const hasSpeech=typeof window.SpeechSynthesisUtterance==="function" && window.speechSynthesis;
+  const speakApi=hasSpeech?window.speechSynthesis:null;
+  const getVoice=()=>speakApi?A10.localVoice(speakApi.getVoices()):null;
+  function message(t) {$("notice").textContent=t;}
+  function render() {
+    const row=lines[i], yes=Boolean(row);
+    $("line").textContent=yes?row.text:"No non-blank lines in this source.";
+    $("line").classList.toggle("speaking",active);
+    $("progress").value=yes?i+1:0;
+    $("progress").max=lines.length||1;
+    $("position").textContent=yes?"Section "+(i+1)+" of "+lines.length+" · source line "+row.line:"No sections";
+    $("previous").disabled=!yes||i===0;
+    $("next").disabled=!yes||i===lines.length-1;
+    $("play").disabled=!yes||!getVoice()||row.text.length>1500;
+    $("add-note").disabled=!yes;
+    $("speech-availability").textContent=!getVoice()?"No browser-reported local voice; visual reading is available.":
+      yes&&row.text.length>1500?"This line exceeds the 1,500 character speech limit.": "Local voice available; press Play to hear one section.";
+  }
+  const speech=A10.makeSpeech(speakApi,t=>new SpeechSynthesisUtterance(t),getVoice,{
+    state(s){ active=s==="speaking";$("toggle").disabled=s==="idle";$("stop").disabled=s==="idle";
+      $("toggle").textContent=s==="paused"?"Resume":"Pause";render();},
+    end(){message("Finished the current section.");},
+    error(){message("The browser could not play this section.");}
+  });
+  function move(offset) {if(!lines.length)return; speech.stop();i=A10.position(i+offset,lines.length);render();}
+  $("previous").addEventListener("click",()=>move(-1));
+  $("next").addEventListener("click",()=>move(1));
+  $("play").addEventListener("click",()=>{if(lines[i])speech.speak(lines[i].text, Number($("rate").value));});
+  $("toggle").addEventListener("click",()=>speech.toggle());
+  $("stop").addEventListener("click",()=>{speech.stop();message("Playback stopped.");});
+  $("reader").addEventListener("keydown",e=>{
+    if (e.target!==$("reader"))return;
+    if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();move(e.key==="ArrowLeft"?-1:1);}
+  });
+  $("add-note").addEventListener("click",()=>{
+    const n=A10.noteAt($("note").value,lines[i]);
+    if(!n){message("Enter a note, up to 4,000 characters.");return;}
+    notes.push(n);
+    const li=document.createElement("li");
+    li.textContent="Line "+n.line+": "+n.note;
+    $("notes").appendChild(li);$("note").value="";message("Note added for line "+n.line+".");
+  });
+  $("export").addEventListener("click",()=>{
+    const payload={schema:"a10-notes-v1",title:source.title,sha256:source.sha256,
+                   offset_unit:"UTF-16 code units; zero-based, end-exclusive",notes};
+    const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)+"\n"],{type:"application/json"}));
+    const a=document.createElement("a");a.href=url;a.download="a10-notes.json";a.click();
+    window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+  });
+  for (const [id,variable,unit] of [["size","--text-size","rem"],["spacing","--line-height",""]]) {
+    $(id).addEventListener("input",()=>{
+      $("reader").style.setProperty(variable,$(id).value+unit);
+      $(id+"-value").textContent=$(id).value;
+    });
+  }
+  $("contrast").addEventListener("change",()=>$("reader").classList.toggle("high",$("contrast").checked));
+  $("title").textContent=source.title;
+  $("original").textContent=source.text;
+  $("source-sha").textContent=source.sha256;
+  if(speakApi)speakApi.addEventListener("voiceschanged",render);
+  window.addEventListener("pagehide",()=>speech.stop());
+  render();
+}());
+</script></body></html>
