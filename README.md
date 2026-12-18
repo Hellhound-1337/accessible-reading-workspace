@@ -27,9 +27,7 @@ The earlier browser capture shows restored position and an exact-line note. One 
 - [a10.py](a10.py)
 - [fixtures/forge/tidal-learning.html](fixtures/forge/tidal-learning.html)
 
-## Visual evidence
-
-No screenshot is bundled with this review snapshot. The professional case study retains the existing labeled visual evidence.
+## Case study
 
 [Professional case study: decisions, findings and limits](https://app.notion.com/p/43298b9d18098128ab0bf673d9e115ca)
 
