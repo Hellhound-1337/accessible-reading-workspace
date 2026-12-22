@@ -1,6 +1,6 @@
 # Accessible Reading Workspace
 
-Read and navigate documents with keyboard controls, source-linked notes, and local narration cues.
+Make a document easier to navigate without losing the page it came from. Read with keyboard controls, source-linked notes and local narration cues.
 
 ## Run locally
 
@@ -29,8 +29,8 @@ The earlier browser capture shows restored position and an exact-line note. One 
 
 ## Case study
 
-[Professional case study: decisions, findings and limits](https://app.notion.com/p/43298b9d18098128ab0bf673d9e115ca)
+[Portfolio case index](https://app.notion.com/p/43d98b9d1809817ba545c5c5d28013b0)
 
 ## Sources and redistribution
 
-Private review snapshot; no public distribution license is granted here.
+Portfolio demonstration. Copyright remains with the author; no public reuse license has been granted. See source notices for third-party data.
